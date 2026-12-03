@@ -9,7 +9,9 @@ cd "$(dirname "$(readlink -f "$0")")"
 PORT="${PORT:-8800}"
 [[ "${1:-}" == "--sim" ]] && export SA_SIM=1
 
-if [[ ! -x .venv/bin/uvicorn ]]; then
+# Check imports rather than .venv/bin/uvicorn: with --system-site-packages,
+# pip skips packages the system already provides, so no script is created.
+if ! .venv/bin/python -c "import fastapi, uvicorn, jinja2, numpy, scipy" 2>/dev/null; then
     echo "Creating virtualenv (.venv)…"
     # --system-site-packages lets the Pi use apt's prebuilt numpy/scipy/libiio
     python3 -m venv --system-site-packages .venv
@@ -19,4 +21,4 @@ fi
 
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 echo "Pluto Spectrum Analyzer → http://${IP:-localhost}:${PORT}/"
-exec .venv/bin/uvicorn main:app --host 0.0.0.0 --port "$PORT" --log-level info
+exec .venv/bin/python -m uvicorn main:app --host 0.0.0.0 --port "$PORT" --log-level info

@@ -10,4 +10,4 @@ DEST="${DEST:-pluto-sa}"
 
 tar czf - --exclude=.git --exclude=.venv --exclude=data --exclude=__pycache__ . \
     | ssh "$PI" "mkdir -p ~/$DEST && tar xzf - -C ~/$DEST"
-ssh -t "$PI" "cd ~/$DEST && ./setup.sh && sudo systemctl restart pluto-sa.service 2>/dev/null || true"
+ssh "$PI" "cd ~/$DEST && ./setup.sh && sudo systemctl restart pluto-sa.service 2>/dev/null || true"

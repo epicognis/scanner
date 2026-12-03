@@ -28,3 +28,20 @@ the RF trigger), CW tones, and Wi-Fi-like blocks at 915 MHz and 2.4 GHz.
 - udev rule `deploy/99-pluto-sa.rules` matches USB 0456:b673, sets
   `SYSTEMD_WANTS=pluto-sa.service`, and creates `/dev/pluto`; the unit has
   `BindsTo=dev-pluto.device`.
+
+## The target Pi (192.168.1.172) — as found 2026-12-03
+- Raspberry Pi 3 Model B, 1 GB, Bookworm aarch64, on Wi-Fi; user `pi`,
+  passwordless sudo; key-based SSH from the WSL dev box. Installed at
+  `~/pluto-sa`; `./deploy.sh` copies the tree and re-runs `setup.sh`.
+- Pluto is a **stock AD9363 (Rev.C, fw v0.32): 325 MHz – 3.8 GHz**. Settings
+  are clamped to the range the device reports when it connects.
+- Newer numpy/scipy/fastapi/uvicorn/pylibiio/pyadi-iio are already installed in
+  `/usr/local/lib/python3.11/dist-packages`; the `--system-site-packages` venv
+  uses those, so pip installs nothing into it. That is why `run.sh` checks
+  imports rather than `.venv/bin/uvicorn`.
+- Other services on the Pi: `media-server` (:8080) and `sdr-sniffer` (:8000,
+  ~/rfid). sdr-sniffer opens the same Pluto for each capture request, and this
+  analyzer holds the Pluto continuously, so the two must not capture at the
+  same time.
+- Measured: 13 ms sweeps up to a 24 MHz span, 278 ms for 100 MHz (5 steps),
+  7 s for the full range (142 steps); about 18% CPU.

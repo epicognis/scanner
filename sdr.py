@@ -21,9 +21,11 @@ def find_pluto_uri() -> str | None:
     default RNDIS address."""
     try:
         import iio
-        for uri, desc in iio.scan_contexts().items():
-            if "pluto" in desc.lower():
-                return uri
+        found = [u for u, d in iio.scan_contexts().items() if "pluto" in d.lower()]
+        # Prefer direct USB (libusb) over the RNDIS network link: faster, no DHCP.
+        found.sort(key=lambda u: not u.startswith("usb:"))
+        if found:
+            return found[0]
     except Exception as e:  # depends on host libiio
         log.debug("iio scan failed: %s", e)
     try:

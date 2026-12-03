@@ -18,7 +18,7 @@ http://192.168.1.172:8800/
 - 3 traces: clear-write, max hold, min hold, average, view, blank
 - 4 markers: peak search, next peak, next left/right, delta, peak track, marker → center
 - Waterfall
-- Spans wider than ~24 MHz are measured by stepping the LO and stitching captures (up to the full 70 MHz – 6 GHz range with the AD9364 mod; 325 MHz – 3.8 GHz on a stock Pluto)
+- Spans wider than ~24 MHz are measured by stepping the LO and stitching captures. The range is whatever the Pluto reports: 325 MHz – 3.8 GHz stock (the unit on .172), 70 MHz – 6 GHz with the AD9364 mod. On the Pi 3: 13 ms per sweep up to 24 MHz span, ~0.3 s for 100 MHz, ~7 s for the full range
 
 **Time-domain view** (magnitude only)
 - Captures up to 1 M samples at 2.5 – 61.44 MS/s, plotted as |x| in dBFS or linear

@@ -74,6 +74,14 @@ class Plan:
     buffer: int
 
 
+def clamp_freqs(d: dict, fmin: int, fmax: int) -> dict:
+    """Keep center/span inside the device's tuning range."""
+    d["span"] = int(min(max(1_000, float(d["span"])), fmax - fmin))
+    half = d["span"] / 2
+    d["center"] = int(min(max(float(d["center"]), fmin + half), fmax - half))
+    return d
+
+
 def _rbw_auto(span: float) -> float:
     target = span / 1000
     exp = 10 ** math.floor(math.log10(max(target, 1)))
@@ -157,6 +165,7 @@ class Engine:
             if self.src is None:
                 try:
                     self.src = SimSource() if self.simulate else PlutoSource(self.uri)
+                    self.s = Settings(**clamp_freqs(asdict(self.s), self.src.freq_min, self.src.freq_max))
                     self.src.set_gain(self.s.gain_mode, self.s.gain)
                     self.dirty = True
                     self.error = None
@@ -177,7 +186,10 @@ class Engine:
                 if self.dirty:
                     self._apply_plan()
                 t0 = time.perf_counter()
-                start, stop, trace = self._sweep()
+                result = self._sweep()
+                if result is None:
+                    continue
+                start, stop, trace = result
                 self.sweep_ms = (time.perf_counter() - t0) * 1000
             except Exception as e:
                 self.error = f"SDR error: {e}"
@@ -240,6 +252,9 @@ class Engine:
         freqs, powers = [], []
         multi = len(p.hops) > 1
         for lo in p.hops:
+            if multi and not self.cmds.empty():
+                return None   # a setting change or capture is waiting: abandon this sweep
+            lo = int(min(max(lo, self.src.freq_min), self.src.freq_max))
             self.src.set_lo(lo)
             x = self.src.read(fresh=multi or self._lo_changed)
             self._lo_changed = False
@@ -310,6 +325,8 @@ class Engine:
                                  f"{USABLE:.0%} of the sample rate; raise the sample rate")
             # Keep narrow bands off the DC/LO-leakage spike.
             center = int(bc - 0.2 * sample_rate) if bbw < 0.4 * sample_rate else int(bc)
+            if center < fmin:      # near the bottom of the range: offset upward instead
+                center = int(bc + 0.2 * sample_rate) if bbw < 0.4 * sample_rate else int(bc)
         if center is None or not fmin <= center <= fmax:
             raise ValueError(f"center must be {fmin/1e6:g}-{fmax/1e6:g} MHz")
         bw = int(bandwidth or min(56e6, sample_rate * 0.9))
@@ -403,9 +420,7 @@ class Engine:
             if b <= a:
                 raise ValueError("stop must be above start")
             new["center"], new["span"] = (a + b) / 2, b - a
-        new["span"] = int(min(max(1_000, float(new["span"])), fmax - fmin))
-        half = new["span"] / 2
-        new["center"] = int(min(max(float(new["center"]), fmin + half), fmax - half))
+        new = clamp_freqs(new, fmin, fmax)
         new["points"] = int(min(max(101, int(new["points"])), 8001))
         new["frames"] = int(min(max(1, int(new["frames"])), 64))
         new["rbw"] = max(0.0, float(new["rbw"]))

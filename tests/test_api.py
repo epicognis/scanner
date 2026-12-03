@@ -231,3 +231,15 @@ def test_sweep_resumes_after_capture(client):
     capture(client, center=1090e6, sample_rate=10e6, samples=4096)
     a, z, _, d = next_sweeps(client)[-1]
     assert (a, z) == (90e6, 110e6) and np.all(np.isfinite(d))
+
+
+def test_commands_interrupt_long_stepped_sweep(client):
+    # 300 MHz span = 13 LO steps; with the simulator's pacing a sweep takes a
+    # while, but a settings change must not wait for it to finish.
+    settings(client, start=2.2e9, stop=2.5e9, rbw=0)
+    time.sleep(0.2)                      # let a sweep get under way
+    t = time.time()
+    settings(client, center=100e6, span=2e6)
+    assert time.time() - t < 1.0
+    a, z, _, _ = next_sweeps(client)[-1]
+    assert (a, z) == (99e6, 101e6)
