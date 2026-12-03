@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pluto Spectrum Analyzer</title>
+<style>
+  :root {
+    --bg: #0d0f14; --surface: #161a24; --surface2: #1e2434; --border: #2a3050;
+    --accent: #4f8ef7; --accent2: #7c5fe6; --gold: #f5c842; --text: #e0e4f0;
+    --muted: #7a84a0; --success: #3ecf8e; --danger: #f7634f;
+    --t1: #f5c842; --t2: #3ecf8e; --t3: #e91e8c;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif; font-size: 13px; display: flex; flex-direction: column; }
+  header { background: linear-gradient(135deg,#0a0c12,#111627); border-bottom: 1px solid var(--border); padding: 8px 16px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  header h1 { font-size: 1.1rem; font-weight: 700; background: linear-gradient(90deg,var(--accent),var(--accent2)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  .pill { font-size: .75rem; padding: 3px 9px; border-radius: 10px; background: var(--surface2); color: var(--muted); }
+  .pill.ok { color: var(--success); } .pill.bad { color: var(--danger); }
+  #err { color: var(--danger); font-size: .8rem; }
+  #runstate { margin-left: auto; }
+
+  main { flex: 1; display: flex; min-height: 0; }
+  #display { flex: 1; display: flex; flex-direction: column; min-width: 0; padding: 10px 0 10px 12px; gap: 6px; }
+  .annot { display: flex; justify-content: space-between; font-family: 'Consolas','DejaVu Sans Mono',monospace; font-size: .8rem; color: var(--muted); padding: 0 4px; gap: 10px; flex-wrap: wrap; }
+  .annot b { color: var(--text); font-weight: 500; }
+  #plot-wrap { position: relative; flex: 3; min-height: 260px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: #04060a; }
+  #plot { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+  #wf-wrap { position: relative; flex: 1.3; min-height: 80px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: #000; }
+  #wf-wrap.hidden { display: none; }
+  #wf { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+  #hover { position: absolute; pointer-events: none; font: 11px monospace; background: rgba(0,0,0,.75); padding: 2px 6px; border-radius: 4px; display: none; white-space: nowrap; }
+  #mk-table { font-family: monospace; font-size: .8rem; border-collapse: collapse; }
+  #mk-table td { padding: 2px 10px 2px 0; }
+
+  /* ── soft-key panel ── */
+  #panel { width: 290px; flex-shrink: 0; border-left: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; min-height: 0; }
+  #tabs { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--border); }
+  #tabs button { background: none; border: none; border-bottom: 2px solid transparent; color: var(--muted); padding: 9px 2px; cursor: pointer; font: 600 .74rem 'Segoe UI', sans-serif; letter-spacing: .05em; text-transform: uppercase; }
+  #tabs button.active { color: var(--accent); border-bottom-color: var(--accent); }
+  #tabs button:hover { color: var(--text); }
+  .menu { display: none; padding: 12px; overflow-y: auto; flex-direction: column; gap: 10px; }
+  .menu.active { display: flex; }
+  .field { display: flex; flex-direction: column; gap: 3px; }
+  .field label, .lbl { font-size: .68rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .field .in { display: flex; gap: 4px; }
+  input, select, button { font: inherit; }
+  input[type=text], input[type=number], select { background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 5px; padding: 6px 8px; width: 100%; min-width: 0; }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  .btn { background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 5px; padding: 6px 10px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.small { padding: 4px 7px; font-size: .78rem; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .hint { color: var(--muted); font-size: .72rem; line-height: 1.4; }
+  .sep { border-top: 1px solid var(--border); margin: 2px 0; }
+  .trace-row { display: grid; grid-template-columns: 22px 1fr 60px; gap: 6px; align-items: center; }
+  .swatch { width: 14px; height: 14px; border-radius: 3px; }
+  #sweepbar { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--border); margin-top: auto; }
+  @media (max-width: 800px) { main { flex-direction: column; } #panel { width: 100%; border-left: none; border-top: 1px solid var(--border); } #plot-wrap { min-height: 300px; } }
+
+  #views { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  #views button { background: var(--surface2); color: var(--muted); border: none; padding: 5px 14px; cursor: pointer; font: 600 .8rem 'Segoe UI', sans-serif; }
+  #views button.on { background: var(--accent); color: #fff; }
+  main.hidden { display: none; }
+  #td-plot-wrap { position: relative; flex: 1; min-height: 260px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: #04060a; }
+  #td-plot { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+  #td-hover { position: absolute; pointer-events: none; font: 11px monospace; background: rgba(0,0,0,.75); padding: 2px 6px; border-radius: 4px; display: none; white-space: nowrap; }
+  #td-panel .menu { display: flex; }
+  #td-busy { color: var(--gold); }
+</style>
+</head>
+<body>
+<header>
+  <h1>📈 Pluto Spectrum Analyzer</h1>
+  <nav id="views"><button data-v="sa" class="on">Spectrum</button><button data-v="td">Time domain</button></nav>
+  <span id="conn" class="pill">connecting…</span>
+  <span id="dev" class="pill" style="display:none"></span>
+  <span id="err"></span>
+  <span id="runstate" class="pill">—</span>
+</header>
+
+<main>
+  <section id="display">
+    <div class="annot">
+      <span>Ref <b id="a-ref">—</b> · <b id="a-div">—</b>/div · <span id="a-det">—</span></span>
+      <span>Atten/Gain <b id="a-gain">—</b></span>
+      <span>Sweep <b id="a-sweep">—</b> · <span id="a-hops">—</span></span>
+    </div>
+    <div id="plot-wrap"><canvas id="plot"></canvas><div id="hover"></div></div>
+    <div class="annot">
+      <span>Start <b id="a-start">—</b></span>
+      <span>Center <b id="a-center">—</b></span>
+      <span>Stop <b id="a-stop">—</b></span>
+    </div>
+    <div class="annot">
+      <span>RBW <b id="a-rbw">—</b></span>
+      <span>Span <b id="a-span">—</b></span>
+      <span>Points <b id="a-pts">—</b> · FFT <b id="a-nfft">—</b> · Fs <b id="a-fs">—</b></span>
+    </div>
+    <table id="mk-table"></table>
+    <div id="wf-wrap"><canvas id="wf"></canvas></div>
+  </section>
+
+  <aside id="panel">
+    <div id="tabs">
+      <button data-m="freq" class="active">Freq</button><button data-m="amp">Ampl</button>
+      <button data-m="bw">BW/Swp</button><button data-m="mkr">Trace/Mkr</button>
+    </div>
+
+    <!-- FREQ / SPAN -->
+    <div class="menu active" id="m-freq">
+      <div class="field"><label>Center</label><input type="text" id="center"></div>
+      <div class="field"><label>Span</label><input type="text" id="span"></div>
+      <div class="grid2">
+        <div class="field"><label>Start</label><input type="text" id="start"></div>
+        <div class="field"><label>Stop</label><input type="text" id="stop"></div>
+      </div>
+      <div class="field"><label>CF step</label>
+        <div class="in"><input type="text" id="cfstep" value="1M">
+          <button class="btn" id="cf-dn">◀</button><button class="btn" id="cf-up">▶</button></div></div>
+      <div class="grid3">
+        <button class="btn small" id="span-full">Full span</button>
+        <button class="btn small" id="span-zin">Zoom ×½</button>
+        <button class="btn small" id="span-zout">Zoom ×2</button>
+        <button class="btn small" id="span-last">Last span</button>
+        <button class="btn small" id="span-inst">Inst. BW</button>
+      </div>
+      <div class="sep"></div>
+      <span class="lbl">Presets</span>
+      <div class="grid2" id="presets"></div>
+      <p class="hint">Values accept units: <code>100M</code>, <code>2.4G</code>, <code>500k</code>, <code>433.92 MHz</code>. Click the plot to place a marker; shift-click to set center; drag to pan; wheel to zoom.</p>
+    </div>
+
+    <!-- AMPLITUDE -->
+    <div class="menu" id="m-amp">
+      <div class="field"><label>Reference level (dB)</label><input type="number" id="ref_level" step="5"></div>
+      <div class="field"><label>Scale (dB/div)</label>
+        <select id="db_div"><option>1</option><option>2</option><option>5</option><option selected>10</option><option>20</option></select></div>
+      <div class="field"><label>Ref offset (dB) — add to dBFS, e.g. to read in dBm</label><input type="number" id="ref_offset" step="0.1"></div>
+      <div class="field"><label>Units label</label>
+        <select id="units"><option>dBFS</option><option>dBm</option><option>dB</option></select></div>
+      <div class="sep"></div>
+      <div class="field"><label>RF gain mode</label>
+        <select id="gain_mode">
+          <option value="manual">Manual</option><option value="slow_attack">AGC slow</option>
+          <option value="fast_attack">AGC fast</option><option value="hybrid">AGC hybrid</option></select></div>
+      <div class="field"><label>RF gain <span id="gain-v"></span></label><input type="range" id="gain" min="-3" max="71" step="1"></div>
+      <p class="hint">Manual gain gives repeatable levels. Lower gain if you see spurs or compression from strong signals.</p>
+      <button class="btn" id="auto-ref">Auto reference level</button>
+    </div>
+
+    <!-- BW / SWEEP -->
+    <div class="menu" id="m-bw">
+      <div class="field"><label>RBW</label>
+        <select id="rbw"><option value="0">Auto</option></select></div>
+      <div class="field"><label>FFT window</label><select id="window"></select></div>
+      <div class="field"><label>Detector</label><select id="detector"></select></div>
+      <div class="field"><label>Video avg (FFT frames / capture)</label><input type="number" id="frames" min="1" max="64"></div>
+      <div class="field"><label>Sweep points</label>
+        <select id="points"><option>401</option><option>601</option><option>1001</option><option>2001</option><option>4001</option></select></div>
+      <div class="sep"></div>
+      <div class="field"><label>Waterfall</label>
+        <div class="grid2"><button class="btn" id="wf-toggle">On</button>
+          <select id="wf-range"><option value="60">60 dB range</option><option value="80" selected>80 dB range</option><option value="100">100 dB range</option></select></div></div>
+      <p class="hint">Spans wider than the instantaneous bandwidth (~24 MHz) are measured by stepping the LO and stitching captures; sweep time grows with span.</p>
+    </div>
+
+    <!-- TRACE / MARKER -->
+    <div class="menu" id="m-mkr">
+      <span class="lbl">Traces</span>
+      <div id="traces"></div>
+      <div class="field"><label>Average count</label><input type="number" id="avg-n" value="10" min="2" max="1000"></div>
+      <button class="btn small" id="trace-reset">Restart traces</button>
+      <div class="sep"></div>
+      <span class="lbl">Markers</span>
+      <div class="grid3" id="mk-sel"></div>
+      <div class="grid2">
+        <button class="btn small" id="mk-peak">Peak search</button>
+        <button class="btn small" id="mk-next">Next peak</button>
+        <button class="btn small" id="mk-left">Next left</button>
+        <button class="btn small" id="mk-right">Next right</button>
+        <button class="btn small" id="mk-center">Mkr → Center</button>
+        <button class="btn small" id="mk-delta">Delta</button>
+        <button class="btn small" id="mk-track">Peak track</button>
+        <button class="btn small" id="mk-off">Marker off</button>
+      </div>
+      <button class="btn small" id="mk-alloff">All markers off</button>
+      <div class="field"><label>Marker frequency</label><input type="text" id="mk-freq"></div>
+      <div class="sep"></div>
+      <span class="lbl">RF trigger zone <span id="tz-state"></span></span>
+      <div class="grid2">
+        <div class="field"><label>Low</label><input type="text" id="tz-lo"></div>
+        <div class="field"><label>High</label><input type="text" id="tz-hi"></div>
+      </div>
+      <div class="field"><label>Threshold (dBFS)</label><input type="number" id="tz-level" step="1"></div>
+      <div class="grid2">
+        <button class="btn small" id="tz-from-mk">From M1 / M2</button>
+        <button class="btn small" id="tz-clear">Clear zone</button>
+      </div>
+      <button class="btn" id="tz-go">Capture on this trigger →</button>
+      <p class="hint">Shift-drag across the plot to draw the zone; Alt-click sets the threshold. The zone turns red when the live sweep crosses it.</p>
+    </div>
+
+    <div id="sweepbar">
+      <button class="btn" id="b-run">Continuous</button>
+      <button class="btn" id="b-single">Single</button>
+      <button class="btn" id="b-stop">Hold</button>
+    </div>
+  </aside>
+</main>
+
+<main id="td-main" class="hidden">
+  <section id="display" style="flex:1; display:flex; flex-direction:column; min-width:0; padding:10px 0 10px 12px; gap:6px">
+    <div class="annot">
+      <span>Center <b id="t-center">—</b></span>
+      <span>Fs <b id="t-fs">—</b> · BW <b id="t-bw">—</b></span>
+      <span>Trigger <b id="t-trig">—</b> <span id="td-busy"></span></span>
+    </div>
+    <div id="td-plot-wrap"><canvas id="td-plot"></canvas><div id="td-hover"></div></div>
+    <div class="annot">
+      <span>View <b id="t-view">—</b></span>
+      <span>Samples <b id="t-n">—</b> · Duration <b id="t-dur">—</b></span>
+      <span id="t-time">—</span>
+    </div>
+    <div class="annot">
+      <span>Peak <b id="t-peak">—</b></span>
+      <span>Mean <b id="t-mean">—</b></span>
+      <span>RMS <b id="t-rms">—</b></span>
+      <span>Crest <b id="t-crest">—</b></span>
+    </div>
+  </section>
+  <aside id="panel" class="td-panel" style="overflow-y:auto">
+    <div class="menu active" style="display:flex">
+      <span class="lbl">Magnitude capture</span>
+      <div class="field"><label>Center frequency</label><input type="text" id="td-center"></div>
+      <div class="grid2">
+        <button class="btn small" id="td-from-sa">From SA center</button>
+        <button class="btn small" id="td-from-mk">From marker</button>
+      </div>
+      <div class="field"><label>Sample rate</label>
+        <select id="td-fs">
+          <option value="2500000">2.5 MS/s</option><option value="5000000">5 MS/s</option>
+          <option value="10000000" selected>10 MS/s</option><option value="20000000">20 MS/s</option>
+          <option value="30720000">30.72 MS/s</option><option value="61440000">61.44 MS/s</option></select></div>
+      <div class="field"><label>Record length</label><select id="td-n"></select></div>
+      <div class="field"><label>Analog bandwidth (blank = auto)</label><input type="text" id="td-bw" placeholder="auto"></div>
+      <div class="sep"></div>
+      <div class="field"><label>Trigger</label>
+        <select id="td-trig"><option value="free">Free run</option><option value="level">Wideband level</option><option value="rf">RF band (spectrum zone)</option></select></div>
+      <div id="td-rf-info" class="hint" style="display:none"></div>
+      <label class="hint" id="td-filt-row" style="display:none"><input type="checkbox" id="td-filt" checked> Plot band-filtered envelope</label>
+      <div class="grid2">
+        <div class="field"><label>Level (dBFS)</label><input type="number" id="td-level" value="-40" step="1"></div>
+        <div class="field"><label>Pre-trigger %</label><input type="number" id="td-pre" value="10" min="0" max="90" step="5"></div>
+      </div>
+      <div class="sep"></div>
+      <div class="field"><label>Vertical scale</label>
+        <select id="td-scale"><option value="db">dBFS (log)</option><option value="lin">Linear (full scale = 1)</option></select></div>
+      <div class="grid2" id="td-db-range">
+        <div class="field"><label>Top (dBFS)</label><input type="number" id="td-top" value="0" step="10"></div>
+        <div class="field"><label>Bottom (dBFS)</label><input type="number" id="td-bot" value="-100" step="10"></div>
+      </div>
+      <button class="btn small" id="td-autoscale">Autoscale</button>
+      <p class="hint">Wheel to zoom time, drag to pan, double-click to show the whole record. The spectrum sweep pauses during each capture.</p>
+    </div>
+    <div id="sweepbar">
+      <button class="btn" id="td-single">Capture</button>
+      <button class="btn" id="td-repeat">Repeat</button>
+      <a class="btn" id="td-csv" href="/api/capture/last.csv" style="text-align:center;text-decoration:none">CSV</a>
+    </div>
+  </aside>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let ST = null;           // last status from server
+let S = null;            // settings
+let sweep = null;        // {start, stop, data: Float32Array}
+const post = (url, body) => fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})})
+  .then(async r => { const j = await r.json().catch(() => ({})); $('err').textContent = r.ok ? '' : (j.detail || r.statusText); return j; });
+const setS = body => post('/api/settings', body);
+
+// ── units ───────────────────────────────────────────────────────────────
+function fmtHz(hz, digits) {
+  const a = Math.abs(hz);
+  const [d, u] = a >= 1e9 ? [1e9, 'GHz'] : a >= 1e6 ? [1e6, 'MHz'] : a >= 1e3 ? [1e3, 'kHz'] : [1, 'Hz'];
+  let v = (hz / d).toFixed(digits ?? 6);
+  if (v.includes('.')) v = v.replace(/0+$/, '').replace(/\.$/, '');
+  return v + ' ' + u;
+}
+function parseHz(str) {
+  const m = String(str).trim().match(/^(-?[\d.]+)\s*([gmk]?)(hz)?$/i);
+  if (!m) return NaN;
+  const mult = {g: 1e9, m: 1e6, k: 1e3, '': 1}[m[2].toLowerCase()];
+  return parseFloat(m[1]) * mult;
+}
+const units = () => $('units').value;
+const lvl = v => v + (S ? S.ref_offset : 0);   // dBFS -> displayed units
+
+// ── websocket ───────────────────────────────────────────────────────────
+function connect() {
+  const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  ws.binaryType = 'arraybuffer';
+  ws.onopen = () => { $('conn').textContent = 'online'; $('conn').className = 'pill ok'; };
+  ws.onclose = () => { $('conn').textContent = 'reconnecting…'; $('conn').className = 'pill bad'; setTimeout(connect, 1500); };
+  ws.onmessage = ev => {
+    if (typeof ev.data === 'string') return onStatus(JSON.parse(ev.data));
+    const dv = new DataView(ev.data);
+    if (dv.getUint8(0) !== 1) return;
+    const start = dv.getFloat64(1, true), stop = dv.getFloat64(9, true);
+    onSweep(start, stop, new Float32Array(ev.data.slice(21)));
+  };
+}
+
+// ── status / settings ──────────────────────────────────────────────────
+let optsReady = false, lastSpan = null;
+function onStatus(m) {
+  const prev = S;
+  ST = m; S = m.settings;
+  $('err').textContent = m.error || '';
+  if (!m.connected) { $('conn').textContent = 'SDR offline'; $('conn').className = 'pill bad'; }
+  else { $('conn').textContent = 'SDR online'; $('conn').className = 'pill ok'; }
+  const src = m.source;
+  if (src) { $('dev').style.display = ''; $('dev').textContent = (src['hw_model'] || src.uri) + (src.fw_version ? ' · fw ' + src.fw_version : ''); }
+  if (!optsReady) buildOptions(m.options);
+  if (prev && (prev.span !== S.span || prev.center !== S.center) && prev.span !== S.span) lastSpan = prev.span;
+  if (prev && ['center','span','rbw','window','points','detector','ref_offset','gain','gain_mode'].some(k => prev[k] !== S[k])) resetTraces();
+  fillInputs();
+  annotate();
+  $('runstate').textContent = m.running ? (S.sweep === 'single' ? 'SINGLE' : 'SWEEPING') : 'HOLD';
+  $('runstate').className = 'pill ' + (m.running ? 'ok' : '');
+  $('b-run').classList.toggle('on', m.running && S.sweep === 'continuous');
+  $('b-single').classList.toggle('on', S.sweep === 'single');
+  $('b-stop').classList.toggle('on', !m.running);
+  draw();
+}
+
+function buildOptions(o) {
+  for (const w of o.windows) $('window').add(new Option(w === 'blackmanharris' ? 'Blackman-Harris' : w[0].toUpperCase() + w.slice(1), w));
+  for (const d of o.detectors) $('detector').add(new Option(d[0].toUpperCase() + d.slice(1), d));
+  for (const r of [10, 30, 100, 300, 1e3, 3e3, 10e3, 30e3, 100e3, 300e3, 1e6]) $('rbw').add(new Option(fmtHz(r), r));
+  optsReady = true;
+}
+
+function fillInputs() {
+  const busy = el => document.activeElement === el;
+  const set = (id, v) => { if (!busy($(id))) $(id).value = v; };
+  set('center', fmtHz(S.center)); set('span', fmtHz(S.span));
+  set('start', fmtHz(S.center - S.span / 2)); set('stop', fmtHz(S.center + S.span / 2));
+  set('ref_level', S.ref_level); set('db_div', S.db_div); set('ref_offset', S.ref_offset);
+  set('gain_mode', S.gain_mode); set('gain', S.gain);
+  $('gain').disabled = S.gain_mode !== 'manual';
+  $('gain-v').textContent = '(' + (ST.hw_gain != null ? ST.hw_gain : S.gain) + ' dB)';
+  set('rbw', S.rbw); set('window', S.window); set('detector', S.detector);
+  set('frames', S.frames); set('points', S.points);
+}
+
+function annotate() {
+  const p = ST.plan;
+  $('a-ref').textContent = S.ref_level + ' ' + units(); $('a-div').textContent = S.db_div + ' dB';
+  $('a-det').textContent = S.detector;
+  $('a-gain').textContent = (S.gain_mode === 'manual' ? S.gain : ST.hw_gain) + ' dB ' + (S.gain_mode === 'manual' ? '' : '(AGC)');
+  $('a-start').textContent = fmtHz(S.center - S.span / 2); $('a-stop').textContent = fmtHz(S.center + S.span / 2);
+  $('a-center').textContent = fmtHz(S.center); $('a-span').textContent = fmtHz(S.span);
+  $('a-pts').textContent = S.points;
+  $('a-sweep').textContent = ST.sweep_ms ? ST.sweep_ms.toFixed(0) + ' ms' : '—';
+  if (p) {
+    $('a-rbw').textContent = fmtHz(p.rbw, 1) + (S.rbw ? '' : ' (auto)');
+    $('a-nfft').textContent = p.nfft; $('a-fs').textContent = fmtHz(p.fs, 3);
+    $('a-hops').textContent = p.hops > 1 ? p.hops + ' steps' : 'single capture';
+  }
+}
+
+// inputs → server
+const onEnter = (id, fn) => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') { fn($(id).value); $(id).blur(); } });
+const hzOr = (v, f) => { const hz = parseHz(v); if (isFinite(hz)) f(hz); else $('err').textContent = 'Bad frequency: ' + v; };
+onEnter('center', v => hzOr(v, hz => setS({center: hz})));
+onEnter('span', v => hzOr(v, hz => setS({span: hz})));
+onEnter('start', v => hzOr(v, hz => setS({start: hz, stop: S.center + S.span / 2})));
+onEnter('stop', v => hzOr(v, hz => setS({start: S.center - S.span / 2, stop: hz})));
+for (const id of ['center', 'span', 'start', 'stop']) $(id).addEventListener('blur', () => fillInputs());
+const cfStep = d => hzOr($('cfstep').value, st => setS({center: S.center + d * st}));
+$('cf-up').onclick = () => cfStep(1); $('cf-dn').onclick = () => cfStep(-1);
+$('span-full').onclick = () => setS({start: ST.source?.freq_min ?? 70e6, stop: ST.source?.freq_max ?? 6e9});
+$('span-zin').onclick = () => setS({span: S.span / 2});
+$('span-zout').onclick = () => setS({span: S.span * 2});
+$('span-last').onclick = () => lastSpan && setS({span: lastSpan});
+$('span-inst').onclick = () => setS({span: 24e6});
+const PRESETS = [['FM broadcast', 88e6, 108e6], ['Airband', 118e6, 137e6], ['2 m ham', 144e6, 148e6], ['70 cm ham', 420e6, 450e6],
+  ['ISM 433', 433.05e6, 434.79e6], ['ISM 915', 902e6, 928e6], ['ADS-B', 1085e6, 1095e6], ['Wi-Fi 2.4G', 2400e6, 2500e6],
+  ['Cell 700/800', 698e6, 894e6], ['Wi-Fi 5G', 5150e6, 5850e6]];
+for (const [n, a, b] of PRESETS) { const bt = document.createElement('button'); bt.className = 'btn small'; bt.textContent = n; bt.onclick = () => setS({start: a, stop: b}); $('presets').appendChild(bt); }
+
+for (const id of ['ref_level', 'ref_offset']) $(id).onchange = e => setS({[id]: parseFloat(e.target.value)});
+$('db_div').onchange = e => setS({db_div: parseFloat(e.target.value)});
+$('units').onchange = () => { localStorage.units = $('units').value; annotate(); draw(); };
+if (localStorage.units) $('units').value = localStorage.units;
+$('gain_mode').onchange = e => setS({gain_mode: e.target.value});
+$('gain').oninput = e => $('gain-v').textContent = '(' + e.target.value + ' dB)';
+$('gain').onchange = e => setS({gain: parseFloat(e.target.value)});
+$('auto-ref').onclick = () => { if (!sweep) return; const mx = Math.max(...sweep.data); setS({ref_level: Math.ceil((lvl(mx) + 5) / 5) * 5}); };
+$('rbw').onchange = e => setS({rbw: parseFloat(e.target.value)});
+for (const id of ['window', 'detector']) $(id).onchange = e => setS({[id]: e.target.value});
+$('frames').onchange = e => setS({frames: parseInt(e.target.value)});
+$('points').onchange = e => setS({points: parseInt(e.target.value)});
+$('b-run').onclick = () => post('/api/sweep/run');
+$('b-single').onclick = () => { resetTraces(); post('/api/sweep/single'); };
+$('b-stop').onclick = () => post('/api/sweep/stop');
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('active', x === b));
+  document.querySelectorAll('.menu').forEach(x => x.classList.toggle('active', x.id === 'm-' + b.dataset.m));
+});
+
+// ── traces ──────────────────────────────────────────────────────────────
+const TRACE_MODES = ['clear', 'max', 'min', 'avg', 'view', 'blank'];
+const TRACE_LABEL = {clear: 'Clear/Write', max: 'Max hold', min: 'Min hold', avg: 'Average', view: 'View (freeze)', blank: 'Blank'};
+const traces = [
+  {color: '#f5c842', mode: 'clear', data: null, n: 0},
+  {color: '#3ecf8e', mode: 'blank', data: null, n: 0},
+  {color: '#e91e8c', mode: 'blank', data: null, n: 0},
+];
+traces.forEach((t, i) => {
+  const row = document.createElement('div'); row.className = 'trace-row';
+  row.innerHTML = `<span class="swatch" style="background:${t.color}"></span><select></select><span class="hint" id="tn${i}"></span>`;
+  const sel = row.querySelector('select');
+  for (const m of TRACE_MODES) sel.add(new Option(TRACE_LABEL[m], m));
+  sel.value = t.mode;
+  sel.onchange = () => { t.mode = sel.value; if (t.mode !== 'view') { t.data = null; t.n = 0; } draw(); };
+  $('traces').appendChild(row);
+});
+function resetTraces() { for (const t of traces) if (t.mode !== 'view') { t.data = null; t.n = 0; } }
+$('trace-reset').onclick = () => { resetTraces(); draw(); };
+
+function onSweep(start, stop, data) {
+  sweep = {start, stop, data};
+  const N = data.length, avgN = Math.max(2, parseInt($('avg-n').value) || 10);
+  traces.forEach((t, i) => {
+    if (t.mode === 'blank' || t.mode === 'view') return;
+    if (!t.data || t.data.length !== N || t.mode === 'clear') { t.data = Float32Array.from(data); t.n = 1; }
+    else if (t.mode === 'max') for (let k = 0; k < N; k++) t.data[k] = Math.max(t.data[k], data[k]);
+    else if (t.mode === 'min') for (let k = 0; k < N; k++) t.data[k] = Math.min(t.data[k], data[k]);
+    else if (t.mode === 'avg') {   // power average, exponential after N
+      t.n = Math.min(t.n + 1, avgN); const a = 1 / t.n;
+      for (let k = 0; k < N; k++) t.data[k] = 10 * Math.log10((1 - a) * 10 ** (t.data[k] / 10) + a * 10 ** (data[k] / 10));
+    }
+    $('tn' + i).textContent = t.mode === 'avg' ? t.n + '/' + avgN : '';
+  });
+  if (track && markers[active]) markers[active].hz = freqOfIndex(peakIndex(mkTrace()));
+  pushWaterfall(data);
+  draw();
+}
+
+// ── markers ─────────────────────────────────────────────────────────────
+const markers = [null, null, null, null]; // {hz, delta: bool, refHz, refLvl}
+let active = 0, track = false;
+for (let i = 0; i < 4; i++) {
+  const b = document.createElement('button'); b.className = 'btn small'; b.textContent = 'M' + (i + 1);
+  b.onclick = () => { active = i; if (!markers[i]) markers[i] = {hz: S.center, delta: false}; refreshMkUI(); draw(); };
+  $('mk-sel').appendChild(b);
+}
+function refreshMkUI() {
+  [...$('mk-sel').children].forEach((b, i) => { b.classList.toggle('on', i === active); b.style.opacity = markers[i] ? 1 : .55; });
+  $('mk-delta').classList.toggle('on', !!markers[active]?.delta);
+  $('mk-track').classList.toggle('on', track);
+  if (markers[active] && document.activeElement !== $('mk-freq')) $('mk-freq').value = fmtHz(markers[active].hz);
+}
+const mkTrace = () => traces.find(t => t.mode !== 'blank' && t.data)?.data || sweep?.data;
+const freqOfIndex = i => sweep.start + (i + 0.5) / sweep.data.length * (sweep.stop - sweep.start);
+const indexOfFreq = hz => Math.max(0, Math.min(sweep.data.length - 1, Math.floor((hz - sweep.start) / (sweep.stop - sweep.start) * sweep.data.length)));
+function peakIndex(d, exclude) {
+  let bi = 0, bv = -Infinity;
+  for (let i = 0; i < d.length; i++) if (d[i] > bv && !(exclude && exclude(i))) { bv = d[i]; bi = i; }
+  return bi;
+}
+function localPeaks(d) {  // indices of local maxima with >= 3 dB prominence
+  const out = [];
+  for (let i = 1; i < d.length - 1; i++) {
+    if (d[i] >= d[i - 1] && d[i] > d[i + 1]) {
+      let l = i, r = i, ml = d[i], mr = d[i];
+      while (l > 0 && d[l - 1] <= d[i]) ml = Math.min(ml, d[--l]);
+      while (r < d.length - 1 && d[r + 1] <= d[i]) mr = Math.min(mr, d[++r]);
+      if (d[i] - Math.max(ml, mr) >= 3) out.push(i);
+    }
+  }
+  return out;
+}
+function ensureMk() { if (!markers[active]) markers[active] = {hz: S.center, delta: false}; return markers[active]; }
+function mkLevel(m) { const d = mkTrace(); return d ? d[indexOfFreq(m.hz)] : NaN; }
+$('mk-peak').onclick = () => { if (!sweep) return; ensureMk().hz = freqOfIndex(peakIndex(mkTrace())); refreshMkUI(); draw(); };
+$('mk-next').onclick = () => {
+  if (!sweep) return; const m = ensureMk(), d = mkTrace(), cur = mkLevel(m);
+  const pk = localPeaks(d).filter(i => d[i] < cur - 0.01).sort((a, b) => d[b] - d[a]);
+  if (pk.length) m.hz = freqOfIndex(pk[0]); refreshMkUI(); draw();
+};
+const nextSide = dir => {
+  if (!sweep) return; const m = ensureMk(), d = mkTrace(), ci = indexOfFreq(m.hz);
+  const pk = localPeaks(d).filter(i => dir > 0 ? i > ci : i < ci);
+  if (pk.length) m.hz = freqOfIndex(dir > 0 ? pk[0] : pk[pk.length - 1]); refreshMkUI(); draw();
+};
+$('mk-left').onclick = () => nextSide(-1); $('mk-right').onclick = () => nextSide(1);
+$('mk-center').onclick = () => markers[active] && setS({center: markers[active].hz});
+$('mk-delta').onclick = () => {
+  const m = ensureMk(); m.delta = !m.delta;
+  if (m.delta) { m.refHz = m.hz; m.refLvl = mkLevel(m); } refreshMkUI(); draw();
+};
+$('mk-track').onclick = () => { track = !track; ensureMk(); refreshMkUI(); };
+$('mk-off').onclick = () => { markers[active] = null; track = false; refreshMkUI(); draw(); };
+$('mk-alloff').onclick = () => { markers.fill(null); track = false; refreshMkUI(); draw(); };
+onEnter('mk-freq', v => hzOr(v, hz => { ensureMk().hz = hz; draw(); }));
+refreshMkUI();
+
+// ── RF trigger zone ─────────────────────────────────────────────────────
+let tz = null;   // {lo, hi, level (dBFS)}
+try { tz = JSON.parse(localStorage.tz || 'null'); } catch {}
+function setZone(lo, hi, level) {
+  if (!(hi > lo)) { $('err').textContent = 'Zone high must be above low'; return; }
+  tz = {lo, hi, level: Math.round(level * 10) / 10};
+  localStorage.tz = JSON.stringify(tz); tzFill(); draw(); tdRfInfo();
+}
+function defaultLevel(lo, hi) {   // in-band noise median + 10 dB
+  if (!sweep) return -60;
+  const v = []; for (let i = indexOfFreq(lo); i <= indexOfFreq(hi); i++) v.push(sweep.data[i]);
+  v.sort((a, b) => a - b); return Math.round((v[v.length >> 1] ?? -70) + 10);
+}
+function tzHit() {
+  if (!tz || !sweep || tz.hi < sweep.start || tz.lo > sweep.stop) return false;
+  for (let i = indexOfFreq(tz.lo); i <= indexOfFreq(tz.hi); i++) if (sweep.data[i] >= tz.level) return true;
+  return false;
+}
+function tzFill() {
+  const busy = el => document.activeElement === el;
+  if (!busy($('tz-lo'))) $('tz-lo').value = tz ? fmtHz(tz.lo) : '';
+  if (!busy($('tz-hi'))) $('tz-hi').value = tz ? fmtHz(tz.hi) : '';
+  if (!busy($('tz-level'))) $('tz-level').value = tz ? tz.level : '';
+  $('tz-state').textContent = tz ? '· ' + fmtHz(tz.hi - tz.lo, 3) + ' wide' : '· none';
+}
+onEnter('tz-lo', v => hzOr(v, hz => setZone(hz, tz ? tz.hi : hz + 25e3, tz ? tz.level : defaultLevel(hz, hz + 25e3))));
+onEnter('tz-hi', v => hzOr(v, hz => setZone(tz ? tz.lo : hz - 25e3, hz, tz ? tz.level : defaultLevel(hz - 25e3, hz))));
+$('tz-level').onchange = e => tz && setZone(tz.lo, tz.hi, parseFloat(e.target.value));
+$('tz-from-mk').onclick = () => {
+  const [a, b] = [markers[0], markers[1]];
+  if (!a || !b) { $('err').textContent = 'Place markers M1 and M2 first'; return; }
+  const lo = Math.min(a.hz, b.hz), hi = Math.max(a.hz, b.hz); setZone(lo, hi, tz ? tz.level : defaultLevel(lo, hi));
+};
+$('tz-clear').onclick = () => { tz = null; localStorage.removeItem('tz'); tzFill(); draw(); tdRfInfo(); };
+tzFill();
+
+// ── drawing ─────────────────────────────────────────────────────────────
+const plot = $('plot'), ctx = plot.getContext('2d');
+const PAD = {l: 54, r: 10, t: 10, b: 10};
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  for (const c of [plot, $('wf')]) { const w = c.clientWidth, h = c.clientHeight; if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); } }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
+new ResizeObserver(resize).observe($('plot-wrap'));
+new ResizeObserver(resize).observe($('wf-wrap'));
+
+function geom() {
+  const W = plot.clientWidth, H = plot.clientHeight;
+  const x0 = PAD.l, x1 = W - PAD.r, y0 = PAD.t, y1 = H - PAD.b;
+  const top = S.ref_level, bot = S.ref_level - 10 * S.db_div;
+  return {W, H, x0, x1, y0, y1, top, bot,
+    xOf: hz => x0 + (hz - sweep.start) / (sweep.stop - sweep.start) * (x1 - x0),
+    hzOf: x => sweep.start + (x - x0) / (x1 - x0) * (sweep.stop - sweep.start),
+    yOf: v => y0 + (top - lvl(v)) / (top - bot) * (y1 - y0)};
+}
+
+function draw() {
+  if (!S) return;
+  const W = plot.clientWidth, H = plot.clientHeight;
+  ctx.fillStyle = '#04060a'; ctx.fillRect(0, 0, W, H);
+  const x0 = PAD.l, x1 = W - PAD.r, y0 = PAD.t, y1 = H - PAD.b;
+  // graticule: 10 x 10
+  ctx.strokeStyle = '#1b2236'; ctx.lineWidth = 1; ctx.fillStyle = '#6a7490'; ctx.font = '11px monospace'; ctx.textAlign = 'right';
+  for (let i = 0; i <= 10; i++) {
+    const y = Math.round(y0 + i * (y1 - y0) / 10) + .5, x = Math.round(x0 + i * (x1 - x0) / 10) + .5;
+    ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
+    ctx.fillText((S.ref_level - i * S.db_div).toFixed(S.db_div < 1 ? 1 : 0), x0 - 6, y + 4);
+  }
+  ctx.strokeStyle = '#2f3a5a'; ctx.strokeRect(x0 + .5, y0 + .5, x1 - x0, y1 - y0);
+  ctx.save(); ctx.translate(12, (y0 + y1) / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillText(units(), 0, 0); ctx.restore();
+  if (!sweep) return;
+  const g = geom();
+  ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip();
+  // traces (draw in reverse so trace 1 is on top)
+  for (const t of [...traces].reverse()) {
+    if (t.mode === 'blank' || !t.data) continue;
+    const d = t.data, N = d.length, w = x1 - x0;
+    ctx.strokeStyle = t.color; ctx.lineWidth = 1.2; ctx.beginPath();
+    if (N <= w * 2) {
+      for (let i = 0; i < N; i++) { const x = x0 + (i + .5) / N * w, y = g.yOf(d[i]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+    } else {  // more points than pixels: min/max per column
+      for (let px = 0; px < w; px++) {
+        const a = Math.floor(px / w * N), b = Math.max(a + 1, Math.floor((px + 1) / w * N));
+        let mn = Infinity, mx = -Infinity; for (let i = a; i < b; i++) { mn = Math.min(mn, d[i]); mx = Math.max(mx, d[i]); }
+        if (!px) ctx.moveTo(x0, g.yOf(mx)); ctx.lineTo(x0 + px, g.yOf(mx)); ctx.lineTo(x0 + px, g.yOf(mn));
+      }
+    }
+    ctx.stroke();
+  }
+  // RF trigger zone
+  if (tz) {
+    const xa = g.xOf(tz.lo), xb = g.xOf(tz.hi), yl = g.yOf(tz.level);
+    const hit = tzHit();
+    ctx.fillStyle = hit ? 'rgba(247,99,79,.20)' : 'rgba(124,95,230,.16)';
+    ctx.fillRect(xa, g.y0, xb - xa, yl - g.y0);
+    ctx.strokeStyle = hit ? '#f7634f' : '#7c5fe6'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 3]);
+    ctx.beginPath(); ctx.moveTo(xa, g.y0); ctx.lineTo(xa, g.y1); ctx.moveTo(xb, g.y0); ctx.lineTo(xb, g.y1); ctx.stroke();
+    ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(xa, yl); ctx.lineTo(xb, yl); ctx.stroke();
+    ctx.fillStyle = ctx.strokeStyle; ctx.font = '11px monospace'; ctx.textAlign = 'left';
+    ctx.fillText(`TRIG ${tz.level.toFixed(0)} dBFS`, Math.max(g.x0 + 2, xa + 3), Math.max(g.y0 + 12, yl - 4));
+  }
+  if (drag && drag.shift && drag.moved && drag.x2 != null) {
+    ctx.fillStyle = 'rgba(124,95,230,.25)'; ctx.fillRect(Math.min(drag.x, drag.x2), g.y0, Math.abs(drag.x2 - drag.x), g.y1 - g.y0);
+  }
+  // markers
+  const rows = [];
+  markers.forEach((m, i) => {
+    if (!m) return;
+    const v = mkLevel(m), x = g.xOf(m.hz), y = g.yOf(v);
+    ctx.fillStyle = i === active ? '#fff' : '#aab';
+    ctx.beginPath(); ctx.moveTo(x, y - 2); ctx.lineTo(x - 6, y - 12); ctx.lineTo(x + 6, y - 12); ctx.closePath(); ctx.fill();
+    ctx.font = '11px monospace'; ctx.textAlign = 'center'; ctx.fillText((m.delta ? 'D' : 'M') + (i + 1), x, y - 15);
+    if (m.delta) {
+      const rx = g.xOf(m.refHz), ry = g.yOf(m.refLvl);
+      ctx.strokeStyle = '#aab'; ctx.strokeRect(rx - 4, ry - 4, 8, 8);
+      rows.push(`<td>D${i + 1}</td><td>Δ ${fmtHz(m.hz - m.refHz)}</td><td>Δ ${(v - m.refLvl).toFixed(2)} dB</td>`);
+    } else rows.push(`<td>M${i + 1}</td><td>${fmtHz(m.hz)}</td><td>${lvl(v).toFixed(2)} ${units()}</td>`);
+  });
+  ctx.restore();
+  $('mk-table').innerHTML = rows.map((r, i) => `<tr${i === 0 ? '' : ''}>${r}</tr>`).join('');
+}
+
+// mouse: click = marker, shift-click = center, drag = pan, wheel = zoom
+let drag = null;
+plot.addEventListener('mousedown', e => { drag = {x: e.offsetX, moved: false, shift: e.shiftKey}; });
+plot.addEventListener('mousemove', e => {
+  if (!sweep || !S) return;
+  const g = geom(), hz = g.hzOf(e.offsetX), h = $('hover');
+  if (drag && Math.abs(e.offsetX - drag.x) > 4) drag.moved = true;
+  if (drag && drag.shift) { drag.x2 = e.offsetX; draw(); }
+  if (e.offsetX < g.x0 || e.offsetX > g.x1) { h.style.display = 'none'; return; }
+  const v = sweep.data[indexOfFreq(hz)];
+  h.style.display = 'block'; h.style.left = Math.min(e.offsetX + 12, g.W - 160) + 'px'; h.style.top = (e.offsetY + 14) + 'px';
+  h.textContent = `${fmtHz(hz, 4)}  ${lvl(v).toFixed(1)} ${units()}`;
+});
+plot.addEventListener('mouseleave', () => { $('hover').style.display = 'none'; drag = null; });
+plot.addEventListener('mouseup', e => {
+  if (!sweep || !drag) return; const g = geom();
+  if (drag.moved && drag.shift) {
+    const a = g.hzOf(Math.min(drag.x, e.offsetX)), b = g.hzOf(Math.max(drag.x, e.offsetX));
+    setZone(a, b, tz ? tz.level : defaultLevel(a, b));
+  }
+  else if (drag.moved) { setS({center: S.center - (e.offsetX - drag.x) / (g.x1 - g.x0) * S.span}); }
+  else if (e.altKey && tz) { const yv = g.top - (e.offsetY - g.y0) / (g.y1 - g.y0) * (g.top - g.bot); setZone(tz.lo, tz.hi, yv - S.ref_offset); }
+  else if (e.shiftKey) setS({center: g.hzOf(e.offsetX)});
+  else { ensureMk().hz = g.hzOf(e.offsetX); track = false; refreshMkUI(); draw(); }
+  drag = null;
+});
+let wheelT = null, wheelSpan = null;
+plot.addEventListener('wheel', e => {
+  e.preventDefault(); if (!S) return;
+  wheelSpan = (wheelSpan ?? S.span) * (e.deltaY > 0 ? 1.25 : 0.8);
+  clearTimeout(wheelT); wheelT = setTimeout(() => { setS({span: wheelSpan}); wheelSpan = null; }, 200);
+}, {passive: false});
+document.addEventListener('keydown', e => {
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+  if (e.key === 'ArrowRight') cfStep(1); else if (e.key === 'ArrowLeft') cfStep(-1);
+  else if (e.key === 'p') $('mk-peak').click(); else if (e.key === 'n') $('mk-next').click();
+});
+
+// ── waterfall ───────────────────────────────────────────────────────────
+const wf = $('wf'), wctx = wf.getContext('2d');
+const cmap = (() => {
+  const stops = [[0, 0, 0, 20], [0.3, 10, 40, 150], [0.55, 0, 190, 210], [0.75, 245, 220, 60], [1, 255, 40, 20]];
+  const out = new Uint8ClampedArray(256 * 3);
+  for (let i = 0; i < 256; i++) {
+    const t = i / 255; let k = 0; while (k < stops.length - 2 && t > stops[k + 1][0]) k++;
+    const [t0, ...a] = stops[k], [t1, ...b] = stops[k + 1], f = (t - t0) / (t1 - t0);
+    for (let j = 0; j < 3; j++) out[i * 3 + j] = a[j] + (b[j] - a[j]) * f;
+  }
+  return out;
+})();
+function pushWaterfall(d) {
+  if ($('wf-wrap').classList.contains('hidden')) return;
+  const W = wf.width, H = wf.height; if (!W || !H) return;
+  const dpr = window.devicePixelRatio || 1, x0 = Math.round(PAD.l * dpr), x1 = W - Math.round(PAD.r * dpr);
+  wctx.drawImage(wf, 0, 0, W, H - 1, 0, 1, W, H - 1);
+  const row = wctx.createImageData(W, 1), N = d.length, range = parseFloat($('wf-range').value);
+  const top = S.ref_level, bot = top - range;
+  for (let x = 0; x < W; x++) {
+    let c = 0;
+    if (x >= x0 && x < x1) {
+      const a = Math.floor((x - x0) / (x1 - x0) * N), b = Math.max(a + 1, Math.floor((x - x0 + 1) / (x1 - x0) * N));
+      let m = -Infinity; for (let i = a; i < b; i++) m = Math.max(m, d[i]);
+      c = Math.max(0, Math.min(255, Math.round((lvl(m) - bot) / (top - bot) * 255)));
+    }
+    row.data[x * 4] = cmap[c * 3]; row.data[x * 4 + 1] = cmap[c * 3 + 1]; row.data[x * 4 + 2] = cmap[c * 3 + 2]; row.data[x * 4 + 3] = 255;
+  }
+  wctx.putImageData(row, 0, 0);
+}
+$('wf-toggle').onclick = () => {
+  const h = $('wf-wrap').classList.toggle('hidden');
+  $('wf-toggle').textContent = h ? 'Off' : 'On'; $('wf-toggle').classList.toggle('on', !h);
+};
+$('wf-toggle').classList.add('on');
+
+// ── view switching ──────────────────────────────────────────────────────
+document.querySelectorAll('#views button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#views button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelector('main:not(#td-main)').classList.toggle('hidden', b.dataset.v !== 'sa');
+  $('td-main').classList.toggle('hidden', b.dataset.v !== 'td');
+  localStorage.view = b.dataset.v;
+  if (b.dataset.v === 'td' && !$('td-center').value && S) $('td-center').value = fmtHz(S.center);
+  requestAnimationFrame(() => { resize(); tdResize(); });
+});
+
+// ── time domain (magnitude) ─────────────────────────────────────────────
+const tdc = $('td-plot'), tctx = tdc.getContext('2d');
+let cap = null;               // {meta, mag: Float32Array}
+let tview = null;             // [i0, i1) visible sample range
+let tdBusy = false, tdRepeat = false;
+for (const n of [4096, 16384, 65536, 262144, 524288, 1048576]) $('td-n').add(new Option(n >= 1048576 ? '1 M samples' : n >= 1024 ? (n / 1024) + ' k samples' : n, n));
+$('td-n').value = 65536;
+const fmtT = s => { const a = Math.abs(s); return a >= 1 ? s.toFixed(3) + ' s' : a >= 1e-3 ? (s * 1e3).toFixed(3) + ' ms' : a >= 1e-6 ? (s * 1e6).toFixed(2) + ' µs' : (s * 1e9).toFixed(0) + ' ns'; };
+const dbfs = v => 20 * Math.log10(Math.max(v, 1e-10));
+// persist panel settings
+const TD_KEYS = ['td-center', 'td-fs', 'td-n', 'td-bw', 'td-trig', 'td-level', 'td-pre', 'td-scale', 'td-top', 'td-bot'];
+try { const saved = JSON.parse(localStorage.td || '{}'); for (const k of TD_KEYS) if (saved[k] != null) $(k).value = saved[k]; } catch {}
+const tdSave = () => localStorage.td = JSON.stringify(Object.fromEntries(TD_KEYS.map(k => [k, $(k).value])));
+TD_KEYS.forEach(k => $(k).addEventListener('change', () => { tdSave(); tdDraw(); }));
+$('td-scale').addEventListener('change', () => { $('td-db-range').style.display = $('td-scale').value === 'db' ? '' : 'none'; });
+$('td-db-range').style.display = $('td-scale').value === 'db' ? '' : 'none';
+$('td-from-sa').onclick = () => { if (S) { $('td-center').value = fmtHz(S.center); tdSave(); } };
+function tdRfInfo() {
+  const rf = $('td-trig').value === 'rf';
+  $('td-rf-info').style.display = rf ? '' : 'none'; $('td-filt-row').style.display = rf ? '' : 'none';
+  $('td-center').disabled = rf; $('td-level').disabled = rf;
+  if (rf) {
+    $('td-rf-info').innerHTML = tz
+      ? `Band <b>${fmtHz(tz.lo)} – ${fmtHz(tz.hi)}</b> (${fmtHz(tz.hi - tz.lo, 3)}), threshold <b>${tz.level} dBFS</b>. Center is chosen automatically to keep the band off DC.`
+      : '<span style="color:var(--danger)">No trigger zone yet — draw one in the Spectrum view (Trace/Mkr menu, or shift-drag on the plot).</span>';
+    if (tz) $('td-level').value = tz.level;
+  }
+}
+$('td-trig').addEventListener('change', tdRfInfo);
+$('tz-go').onclick = () => {
+  if (!tz) { $('err').textContent = 'Define a trigger zone first'; return; }
+  $('td-trig').value = 'rf'; tdSave(); tdRfInfo();
+  document.querySelector('#views button[data-v=td]').click(); tdCapture();
+};
+$('td-from-mk').onclick = () => { const m = markers[active]; if (m) { $('td-center').value = fmtHz(m.hz); tdSave(); } };
+
+async function tdCapture() {
+  if (tdBusy) return;
+  const mode = $('td-trig').value;
+  const bw = $('td-bw').value.trim() ? parseHz($('td-bw').value) : 0;
+  const body = {sample_rate: +$('td-fs').value, samples: +$('td-n').value, bandwidth: bw || 0,
+    pretrigger: (+$('td-pre').value || 0) / 100, trigger: null};
+  if (mode === 'rf') {
+    if (!tz) { $('err').textContent = 'No RF trigger zone defined (Spectrum view)'; tdRepeat = false; return; }
+    Object.assign(body, {band: [tz.lo, tz.hi], trigger: tz.level, filtered: $('td-filt').checked});
+  } else {
+    body.center = parseHz($('td-center').value || (S ? S.center : 0));
+    if (!isFinite(body.center)) { $('err').textContent = 'Bad center frequency'; return; }
+    if (mode === 'level') body.trigger = +$('td-level').value;
+  }
+  tdBusy = true; $('td-busy').textContent = body.trigger != null ? '· armed…' : '· capturing…';
+  try {
+    const r = await fetch('/api/capture', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    if (!r.ok) { const j = await r.json().catch(() => ({})); $('err').textContent = j.detail || r.statusText; tdRepeat = false; return; }
+    const meta = JSON.parse(r.headers.get('X-Capture'));
+    const mag = new Float32Array(await r.arrayBuffer());
+    const keepView = cap && tview && cap.mag.length === mag.length && tdRepeat;
+    cap = {meta, mag};
+    if (!keepView) tview = [0, mag.length];
+    $('err').textContent = '';
+    tdStats(); tdDraw();
+  } catch (e) { $('err').textContent = 'Capture failed: ' + e; tdRepeat = false; }
+  finally {
+    tdBusy = false; $('td-busy').textContent = '';
+    $('td-repeat').classList.toggle('on', tdRepeat);
+    if (tdRepeat) setTimeout(tdCapture, 50);
+  }
+}
+$('td-single').onclick = () => { tdRepeat = false; $('td-repeat').classList.remove('on'); tdCapture(); };
+$('td-repeat').onclick = () => { tdRepeat = !tdRepeat; $('td-repeat').classList.toggle('on', tdRepeat); if (tdRepeat) tdCapture(); };
+
+function tdStats() {
+  const m = cap.meta, d = cap.mag, N = d.length;
+  let pk = 0, sum = 0, sq = 0;
+  for (let i = 0; i < N; i++) { const v = d[i]; if (v > pk) pk = v; sum += v; sq += v * v; }
+  const mean = sum / N, rms = Math.sqrt(sq / N);
+  $('t-center').textContent = fmtHz(m.center); $('t-fs').textContent = fmtHz(m.sample_rate, 3).replace('Hz', 'S/s');
+  $('t-bw').textContent = fmtHz(m.bandwidth, 3);
+  const how = m.band ? `RF ${fmtHz(m.band[0])}–${fmtHz(m.band[1])} ≥ ${m.trigger} dBFS` : m.trigger != null ? `level ≥ ${m.trigger} dBFS` : '';
+  $('t-trig').textContent = m.triggered == null ? 'free run' : (m.triggered ? 'triggered' : 'timed out (untriggered)') + ' · ' + how
+    + (m.attempts > 1 ? ` · ${m.attempts} buffers` : '') + (m.filtered ? ' · band-filtered' : '');
+  $('t-n').textContent = N.toLocaleString(); $('t-dur').textContent = fmtT(N / m.sample_rate);
+  $('t-time').textContent = new Date(m.time * 1000).toLocaleTimeString();
+  $('t-peak').textContent = dbfs(pk).toFixed(1) + ' dBFS'; $('t-mean').textContent = dbfs(mean).toFixed(1) + ' dBFS';
+  $('t-rms').textContent = dbfs(rms).toFixed(1) + ' dBFS'; $('t-crest').textContent = (dbfs(pk) - dbfs(rms)).toFixed(1) + ' dB';
+}
+
+function tdResize() {
+  const dpr = window.devicePixelRatio || 1, w = tdc.clientWidth, h = tdc.clientHeight;
+  if (!w || !h) return;
+  tdc.width = Math.round(w * dpr); tdc.height = Math.round(h * dpr); tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  tdDraw();
+}
+new ResizeObserver(tdResize).observe($('td-plot-wrap'));
+
+function tdGeom() {
+  const W = tdc.clientWidth, H = tdc.clientHeight, x0 = 58, x1 = W - 12, y0 = 10, y1 = H - 24;
+  const db = $('td-scale').value === 'db';
+  const top = db ? +$('td-top').value : (cap ? Math.max(1e-6, tdLinTop) : 1), bot = db ? +$('td-bot').value : 0;
+  const yOf = v => { const u = db ? dbfs(v) : v; return y0 + (top - u) / (top - bot) * (y1 - y0); };
+  const fs = cap ? cap.meta.sample_rate : 1, pre = cap ? cap.meta.pretrigger : 0;
+  const [i0, i1] = tview || [0, 1];
+  return {W, H, x0, x1, y0, y1, db, top, bot, yOf, fs, pre, i0, i1,
+    xOfI: i => x0 + (i - i0) / (i1 - i0) * (x1 - x0), iOfX: x => i0 + (x - x0) / (x1 - x0) * (i1 - i0)};
+}
+let tdLinTop = 1;
+function niceStep(range, n) { const r = range / n, e = 10 ** Math.floor(Math.log10(r)); return [1, 2, 5, 10].map(m => m * e).find(s => s >= r); }
+
+function tdDraw() {
+  const W = tdc.clientWidth, H = tdc.clientHeight; if (!W) return;
+  tctx.fillStyle = '#04060a'; tctx.fillRect(0, 0, W, H);
+  const g = tdGeom();
+  tctx.strokeStyle = '#1b2236'; tctx.fillStyle = '#6a7490'; tctx.font = '11px monospace'; tctx.lineWidth = 1;
+  // vertical axis
+  const vs = niceStep(g.top - g.bot, 8);
+  tctx.textAlign = 'right';
+  for (let v = Math.ceil(g.bot / vs) * vs; v <= g.top + 1e-9; v += vs) {
+    const y = Math.round(g.y0 + (g.top - v) / (g.top - g.bot) * (g.y1 - g.y0)) + .5;
+    tctx.beginPath(); tctx.moveTo(g.x0, y); tctx.lineTo(g.x1, y); tctx.stroke();
+    tctx.fillText(g.db ? v.toFixed(0) : v.toPrecision(3), g.x0 - 6, y + 4);
+  }
+  tctx.save(); tctx.translate(12, (g.y0 + g.y1) / 2); tctx.rotate(-Math.PI / 2); tctx.textAlign = 'center';
+  tctx.fillText(g.db ? '|x| dBFS' : '|x| (FS = 1)', 0, 0); tctx.restore();
+  tctx.strokeStyle = '#2f3a5a'; tctx.strokeRect(g.x0 + .5, g.y0 + .5, g.x1 - g.x0, g.y1 - g.y0);
+  if (!cap) { tctx.textAlign = 'center'; tctx.fillText('Press Capture', (g.x0 + g.x1) / 2, (g.y0 + g.y1) / 2); return; }
+  // time axis (t = 0 at trigger point)
+  const t0 = (g.i0 - g.pre) / g.fs, t1 = (g.i1 - g.pre) / g.fs, ts = niceStep(t1 - t0, 10);
+  tctx.textAlign = 'center'; tctx.strokeStyle = '#1b2236';
+  for (let t = Math.ceil(t0 / ts) * ts; t <= t1; t += ts) {
+    const x = Math.round(g.xOfI(t * g.fs + g.pre)) + .5;
+    tctx.beginPath(); tctx.moveTo(x, g.y0); tctx.lineTo(x, g.y1); tctx.stroke();
+    tctx.fillText(fmtT(Math.abs(t) < ts / 1e6 ? 0 : t), x, g.y1 + 15);
+  }
+  tctx.save(); tctx.beginPath(); tctx.rect(g.x0, g.y0, g.x1 - g.x0, g.y1 - g.y0); tctx.clip();
+  // trigger level + trigger point
+  if (cap.meta.triggered) {
+    const x = g.xOfI(g.pre); tctx.strokeStyle = '#7c5fe6'; tctx.setLineDash([4, 4]);
+    tctx.beginPath(); tctx.moveTo(x, g.y0); tctx.lineTo(x, g.y1); tctx.stroke(); tctx.setLineDash([]);
+  }
+  const trigLvl = cap.meta.trigger ?? ($('td-trig').value === 'level' ? +$('td-level').value : null);
+  if (trigLvl != null) {
+    const y = g.yOf(10 ** (trigLvl / 20)); tctx.strokeStyle = '#7c5fe6aa'; tctx.setLineDash([2, 4]);
+    tctx.beginPath(); tctx.moveTo(g.x0, y); tctx.lineTo(g.x1, y); tctx.stroke(); tctx.setLineDash([]);
+  }
+  // magnitude trace: min/max envelope per pixel when dense, polyline when sparse
+  const d = cap.mag, a = Math.max(0, Math.floor(g.i0)), b = Math.min(d.length, Math.ceil(g.i1)), w = g.x1 - g.x0;
+  tctx.strokeStyle = '#f5c842'; tctx.lineWidth = 1.2; tctx.beginPath();
+  if (b - a <= w * 2) {
+    for (let i = a; i < b; i++) { const x = g.xOfI(i), y = g.yOf(d[i]); i === a ? tctx.moveTo(x, y) : tctx.lineTo(x, y); }
+    tctx.stroke();
+    if (b - a < w / 6) { tctx.fillStyle = '#f5c842'; for (let i = a; i < b; i++) tctx.fillRect(g.xOfI(i) - 1.5, g.yOf(d[i]) - 1.5, 3, 3); }
+  } else {
+    for (let px = 0; px < w; px++) {
+      const s0 = Math.floor(g.iOfX(g.x0 + px)), s1 = Math.max(s0 + 1, Math.floor(g.iOfX(g.x0 + px + 1)));
+      let mn = Infinity, mx = -Infinity;
+      for (let i = Math.max(a, s0); i < Math.min(b, s1); i++) { const v = d[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
+      if (mx === -Infinity) continue;
+      const x = g.x0 + px + .5; tctx.moveTo(x, g.yOf(mx)); tctx.lineTo(x, g.yOf(mn) + .5);
+    }
+    tctx.stroke();
+  }
+  tctx.restore();
+  $('t-view').textContent = fmtT((g.i1 - g.i0) / g.fs) + ` (${Math.round(g.i1 - g.i0).toLocaleString()} samples)`;
+}
+
+$('td-autoscale').onclick = () => {
+  if (!cap) return; let pk = 0, mn = Infinity;
+  for (const v of cap.mag) { if (v > pk) pk = v; if (v > 0 && v < mn) mn = v; }
+  if ($('td-scale').value === 'db') { $('td-top').value = Math.ceil((dbfs(pk) + 5) / 10) * 10; $('td-bot').value = Math.floor((dbfs(mn) - 5) / 10) * 10; tdSave(); }
+  else tdLinTop = pk * 1.1;
+  tdDraw();
+};
+// zoom / pan / hover
+tdc.addEventListener('wheel', e => {
+  e.preventDefault(); if (!cap) return;
+  const g = tdGeom(), c = g.iOfX(e.offsetX), f = e.deltaY > 0 ? 1.25 : 0.8, N = cap.mag.length;
+  let i0 = c - (c - g.i0) * f, i1 = c + (g.i1 - c) * f;
+  if (i1 - i0 < 16) return; if (i1 - i0 >= N) { i0 = 0; i1 = N; }
+  if (i0 < 0) { i1 -= i0; i0 = 0; } if (i1 > N) { i0 -= i1 - N; i1 = N; }
+  tview = [Math.max(0, i0), Math.min(N, i1)]; tdDraw();
+}, {passive: false});
+let tdDrag = null;
+tdc.addEventListener('mousedown', e => { if (cap) tdDrag = {x: e.offsetX, v: [...tview]}; });
+window.addEventListener('mouseup', () => tdDrag = null);
+tdc.addEventListener('dblclick', () => { if (cap) { tview = [0, cap.mag.length]; tdDraw(); } });
+tdc.addEventListener('mousemove', e => {
+  if (!cap) return; const g = tdGeom(), h = $('td-hover');
+  if (tdDrag) {
+    const N = cap.mag.length, span = tdDrag.v[1] - tdDrag.v[0];
+    let i0 = tdDrag.v[0] - (e.offsetX - tdDrag.x) / (g.x1 - g.x0) * span;
+    i0 = Math.max(0, Math.min(N - span, i0)); tview = [i0, i0 + span]; tdDraw();
+  }
+  if (e.offsetX < g.x0 || e.offsetX > g.x1) { h.style.display = 'none'; return; }
+  const i = Math.round(g.iOfX(e.offsetX)); if (i < 0 || i >= cap.mag.length) return;
+  const v = cap.mag[i];
+  h.style.display = 'block'; h.style.left = Math.min(e.offsetX + 12, g.W - 200) + 'px'; h.style.top = (e.offsetY + 14) + 'px';
+  h.textContent = `t=${fmtT((i - g.pre) / g.fs)}  |x|=${v.toPrecision(3)}  ${dbfs(v).toFixed(1)} dBFS`;
+});
+tdc.addEventListener('mouseleave', () => $('td-hover').style.display = 'none');
+tdRfInfo();
+if (localStorage.view === 'td') document.querySelector('#views button[data-v=td]').click();
+
+connect();
+</script>
+</body>
+</html>

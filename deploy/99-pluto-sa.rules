@@ -1,0 +1,5 @@
+# ADALM-PLUTO (Analog Devices 0456:b673): allow non-root libusb access, expose
+# /dev/pluto, and start the spectrum analyzer whenever it is plugged in
+# (including at boot if it is already attached). Unplugging it stops the
+# service because pluto-sa.service BindsTo dev-pluto.device.
+ACTION!="remove", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0456", ATTR{idProduct}=="b673", MODE="0666", SYMLINK+="pluto", TAG+="systemd", ENV{SYSTEMD_WANTS}+="pluto-sa.service"

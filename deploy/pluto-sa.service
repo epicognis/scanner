@@ -1,0 +1,17 @@
+[Unit]
+Description=Pluto Spectrum Analyzer (web UI on port 8800)
+# Started by udev when the ADALM-PLUTO appears; stopped when it is removed.
+BindsTo=dev-pluto.device
+After=dev-pluto.device network-online.target
+Wants=network-online.target
+
+[Service]
+User=@USER@
+WorkingDirectory=@DIR@
+Environment=PORT=8800
+ExecStart=@DIR@/run.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=dev-pluto.device
