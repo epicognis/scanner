@@ -33,8 +33,13 @@ the RF trigger), CW tones, and Wi-Fi-like blocks at 915 MHz and 2.4 GHz.
 - Raspberry Pi 3 Model B, 1 GB, Bookworm aarch64, on Wi-Fi; user `pi`,
   passwordless sudo; key-based SSH from the WSL dev box. Installed at
   `~/pluto-sa`; `./deploy.sh` copies the tree and re-runs `setup.sh`.
-- Pluto is a **stock AD9363 (Rev.C, fw v0.32): 325 MHz – 3.8 GHz**. Settings
-  are clamped to the range the device reports when it connects.
+- Pluto: Rev.C, fw v0.32, AD9363 silicon. **AD9364 mod applied 2026-12-03**
+  (`fw_setenv attr_name compatible; fw_setenv attr_val ad9364` on root@192.168.2.1,
+  then reboot), so it reports **70 MHz – 6 GHz** (it was 325 MHz – 3.8 GHz).
+  To undo: `fw_setenv attr_val ad9361` (or clear both vars) and reboot.
+  Settings are clamped to the range the device reports when it connects.
+- The Pluto shell is reachable from the Pi at root@192.168.2.1 (USB network link).
+  Run `reboot` in the foreground; a backgrounded reboot dies with the SSH session.
 - Newer numpy/scipy/fastapi/uvicorn/pylibiio/pyadi-iio are already installed in
   `/usr/local/lib/python3.11/dist-packages`; the `--system-site-packages` venv
   uses those, so pip installs nothing into it. That is why `run.sh` checks
