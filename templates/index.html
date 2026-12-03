@@ -266,6 +266,7 @@
       <div class="grid2">
         <div class="field"><label>Level (dBFS)</label><input type="number" id="td-level" value="-40" step="1"></div>
         <div class="field"><label>Pre-trigger %</label><input type="number" id="td-pre" value="10" min="0" max="90" step="5"></div>
+        <div class="field" style="grid-column: span 2"><label>Wait for trigger (s)</label><input type="number" id="td-timeout" value="30" min="1" max="120" step="5"></div>
       </div>
       <div class="sep"></div>
       <div class="field"><label>Vertical scale</label>
@@ -780,7 +781,7 @@ $('td-n').value = 65536;
 const fmtT = s => { const a = Math.abs(s); return a >= 1 ? s.toFixed(3) + ' s' : a >= 1e-3 ? (s * 1e3).toFixed(3) + ' ms' : a >= 1e-6 ? (s * 1e6).toFixed(2) + ' µs' : (s * 1e9).toFixed(0) + ' ns'; };
 const dbfs = v => 20 * Math.log10(Math.max(v, 1e-10));
 // persist panel settings
-const TD_KEYS = ['td-center', 'td-fs', 'td-n', 'td-bw', 'td-trig', 'td-level', 'td-pre', 'td-scale', 'td-top', 'td-bot'];
+const TD_KEYS = ['td-center', 'td-fs', 'td-n', 'td-bw', 'td-trig', 'td-level', 'td-pre', 'td-timeout', 'td-scale', 'td-top', 'td-bot'];
 try { const saved = JSON.parse(localStorage.td || '{}'); for (const k of TD_KEYS) if (saved[k] != null) $(k).value = saved[k]; } catch {}
 const tdSave = () => localStorage.td = JSON.stringify(Object.fromEntries(TD_KEYS.map(k => [k, $(k).value])));
 TD_KEYS.forEach(k => $(k).addEventListener('change', () => { tdSave(); tdDraw(); }));
@@ -811,7 +812,8 @@ async function tdCapture() {
   const mode = $('td-trig').value;
   const bw = $('td-bw').value.trim() ? parseHz($('td-bw').value) : 0;
   const body = {sample_rate: +$('td-fs').value, samples: +$('td-n').value, bandwidth: bw || 0,
-    pretrigger: (+$('td-pre').value || 0) / 100, trigger: null};
+    pretrigger: (+$('td-pre').value || 0) / 100, trigger: null,
+    timeout: Math.min(120, Math.max(1, +$('td-timeout').value || 30))};
   if (mode === 'rf') {
     if (!tz) { $('err').textContent = 'No RF trigger zone defined (Spectrum view)'; tdRepeat = false; return; }
     Object.assign(body, {band: [tz.lo, tz.hi], trigger: tz.level, filtered: $('td-filt').checked});
@@ -820,12 +822,20 @@ async function tdCapture() {
     if (!isFinite(body.center)) { $('err').textContent = 'Bad center frequency'; return; }
     if (mode === 'level') body.trigger = +$('td-level').value;
   }
-  tdBusy = true; $('td-busy').textContent = body.trigger != null ? '· armed…' : '· capturing…';
+  tdBusy = true;
+  const armedAt = Date.now();
+  const tick = () => { if (tdBusy && body.trigger != null) $('td-busy').textContent = `· armed, waiting for trigger… ${Math.max(0, Math.ceil(body.timeout - (Date.now() - armedAt) / 1000))} s`; };
+  tick(); const ticker = setInterval(tick, 500);
   try {
     const r = await fetch('/api/capture', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
     if (!r.ok) { const j = await r.json().catch(() => ({})); $('err').textContent = j.detail || r.statusText; tdRepeat = false; return; }
     const meta = JSON.parse(r.headers.get('X-Capture'));
     const mag = new Float32Array(await r.arrayBuffer());
+    // Re-arm timed out with nothing: keep showing the last triggered record.
+    if (meta.triggered === false && cap && cap.meta.triggered) {
+      $('err').textContent = ''; $('t-trig').textContent = 'no new trigger · showing last triggered capture';
+      return;
+    }
     const keepView = cap && tview && cap.mag.length === mag.length && tdRepeat;
     cap = {meta, mag};
     if (!keepView) tview = [0, mag.length];
@@ -833,6 +843,7 @@ async function tdCapture() {
     tdStats(); tdDraw();
   } catch (e) { $('err').textContent = 'Capture failed: ' + e; tdRepeat = false; }
   finally {
+    clearInterval(ticker);
     tdBusy = false; $('td-busy').textContent = '';
     $('td-repeat').classList.toggle('on', tdRepeat);
     if (tdRepeat) setTimeout(tdCapture, 50);

@@ -101,7 +101,8 @@ async def capture(body: dict):
     """Body: sample_rate (S/s), samples, center (Hz; ignored when band is set),
     bandwidth (analog, 0=auto), trigger (dBFS or null = free run),
     band [lo_hz, hi_hz] (RF trigger band from the spectrum view),
-    filtered (plot the band-filtered envelope, default true), pretrigger (0-0.9).
+    filtered (plot the band-filtered envelope, default true), pretrigger (0-0.9),
+    timeout (s to wait for a trigger, 0.5-120, default 5).
     Returns float32 little-endian magnitude (linear, 1.0 = full scale);
     metadata JSON is in the X-Capture header."""
     global last_capture
@@ -117,6 +118,7 @@ async def capture(body: dict):
             band=tuple(band) if band else None,
             filtered=bool(body.get("filtered", True)),
             pretrigger=min(0.9, max(0.0, float(body.get("pretrigger", 0.1)))),
+            timeout=min(120.0, max(0.5, float(body.get("timeout", 5.0)))),
         )
     except (ValueError, TypeError, KeyError) as e:
         raise HTTPException(400, str(e))
